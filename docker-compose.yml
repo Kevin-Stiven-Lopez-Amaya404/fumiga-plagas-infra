@@ -36,6 +36,13 @@ services:
       interval: 10s
       retries: 10
 
+  # Bandeja de correo de PRUEBA (atrapa todo lo que envian los servicios). Web: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "1025:1025"   # SMTP
+      - "8025:8025"   # bandeja web
+
   # Un runner de Liquibase por servicio: cada uno migra SOLO su esquema.
   # Orden iam -> customers -> operations -> documents: el seed dev de operations copia estaciones de customers.
   liquibase-iam: &liquibase
@@ -89,6 +96,14 @@ services:
         condition: service_completed_successfully
     volumes:
       - ../fumiga-plagas-billing-db:/liquibase/changelog:ro
+
+  liquibase-notifications:
+    <<: *liquibase
+    depends_on:
+      liquibase-billing:
+        condition: service_completed_successfully
+    volumes:
+      - ../fumiga-plagas-notifications-db:/liquibase/changelog:ro
 
   # Puerta de entrada unica en :8080 para la web y el movil. Enruta por prefijo a cada microservicio,
   # que corre en el PC (mvn spring-boot:run) en 8091 / 8092 / 8093 / 8094 / 8095.

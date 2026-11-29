@@ -2,6 +2,8 @@
 
 Entorno local de Fumiga Plagas (ADR-004): PostgreSQL, **RabbitMQ** (eventos, ADR-005, consola http://localhost:15672), las migraciones de cada microservicio y el **gateway** (:8080).
 
+**Mailpit** (ADR-007): bandeja de correo de prueba en http://localhost:8025. Todo lo que envía `notifications-service` en desarrollo llega ahí; nada sale a internet. Para producción con Gmail ver `.env.example`.
+
 ## Repos que necesita al lado
 Clona todos los repos en la misma carpeta:
 ```
