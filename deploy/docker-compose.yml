@@ -1,0 +1,143 @@
+# PRODUCCION de Fumiga Plagas (ADR-008). Portable: cualquier servidor Linux con Docker (VPS, Lightsail, Hetzner, DigitalOcean...).
+# Requiere los repos hermanos clonados al lado de fumiga-plagas-infra (igual que en desarrollo).
+# Uso:  cp .env.prod.example .env   (llenar TODO)   ->   docker compose up -d --build
+# Solo se publican los puertos 80/443 (Caddy, HTTPS automatico). Postgres y RabbitMQ quedan en la red interna.
+name: fumiga-prod
+
+x-service: &service
+  restart: unless-stopped
+  env_file: .env
+  environment: &service-env
+    FUMIGA_DB_URL: jdbc:postgresql://postgres:5432/fumiga
+    FUMIGA_RABBIT_HOST: rabbitmq
+    FUMIGA_CUSTOMERS_URL: http://customers:8092
+    FUMIGA_OPERATIONS_URL: http://operations:8093
+    # Tope de memoria por servicio Java: con 6 servicios cabe en un servidor de 4 GB (subirlo si el servidor tiene 8 GB)
+    JAVA_TOOL_OPTIONS: ${FUMIGA_JAVA_OPTS:--Xmx320m -XX:MaxMetaspaceSize=160m -XX:+UseSerialGC}
+  depends_on: &service-deps
+    rabbitmq:
+      condition: service_healthy
+    liquibase-notifications:
+      condition: service_completed_successfully
+
+x-liquibase: &liquibase
+  image: liquibase/liquibase:4.29
+  restart: "no"
+  environment:
+    TZ: America/Bogota
+    JAVA_OPTS: -Duser.timezone=America/Bogota
+  command:
+    - --search-path=/liquibase/changelog
+    - --changelog-file=changelog-master.yaml
+    - --url=jdbc:postgresql://postgres:5432/fumiga
+    - --username=fumiga
+    - --password=${FUMIGA_DB_PASSWORD:?Define FUMIGA_DB_PASSWORD en .env}
+    - --contexts=prod        # nunca carga los datos de prueba (context:dev)
+    - update
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    command: ["postgres", "-c", "timezone=America/Bogota"]
+    environment:
+      POSTGRES_DB: fumiga
+      POSTGRES_USER: fumiga
+      POSTGRES_PASSWORD: ${FUMIGA_DB_PASSWORD:?Define FUMIGA_DB_PASSWORD en .env}
+      TZ: America/Bogota
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fumiga -d fumiga"]
+      interval: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: fumiga
+      RABBITMQ_DEFAULT_PASS: ${FUMIGA_RABBIT_PASSWORD:?Define FUMIGA_RABBIT_PASSWORD en .env}
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 20
+
+  # Migraciones en cadena, una por servicio (cada una solo toca su esquema)
+  liquibase-iam:
+    <<: *liquibase
+    depends_on: { postgres: { condition: service_healthy } }
+    volumes: ["../../fumiga-plagas-iam-db:/liquibase/changelog:ro"]
+  liquibase-customers:
+    <<: *liquibase
+    depends_on: { liquibase-iam: { condition: service_completed_successfully } }
+    volumes: ["../../fumiga-plagas-customers-db:/liquibase/changelog:ro"]
+  liquibase-operations:
+    <<: *liquibase
+    depends_on: { liquibase-customers: { condition: service_completed_successfully } }
+    volumes: ["../../fumiga-plagas-operations-db:/liquibase/changelog:ro"]
+  liquibase-documents:
+    <<: *liquibase
+    depends_on: { liquibase-operations: { condition: service_completed_successfully } }
+    volumes: ["../../fumiga-plagas-documents-db:/liquibase/changelog:ro"]
+  liquibase-billing:
+    <<: *liquibase
+    depends_on: { liquibase-documents: { condition: service_completed_successfully } }
+    volumes: ["../../fumiga-plagas-billing-db:/liquibase/changelog:ro"]
+  liquibase-notifications:
+    <<: *liquibase
+    depends_on: { liquibase-billing: { condition: service_completed_successfully } }
+    volumes: ["../../fumiga-plagas-notifications-db:/liquibase/changelog:ro"]
+
+  iam:
+    <<: *service
+    build: ../../fumiga-plagas-iam-service
+  customers:
+    <<: *service
+    build: ../../fumiga-plagas-customers-service
+    volumes: ["files-customers:/data/files"]      # planos de sede
+  operations:
+    <<: *service
+    build: ../../fumiga-plagas-operations-service
+    volumes: ["files-operations:/data/files"]     # fotos y firmas de las visitas
+  documents:
+    <<: *service
+    build: ../../fumiga-plagas-documents-service
+  billing:
+    <<: *service
+    build: ../../fumiga-plagas-billing-service
+  notifications:
+    <<: *service
+    build: ../../fumiga-plagas-notifications-service
+
+  web:
+    build: ../../fumiga-plagas-web
+    restart: unless-stopped
+
+  # Gateway: una ruta = un dueno (mismo mapa que en desarrollo) + limite de intentos de login
+  gateway:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [iam, customers, operations, documents, billing, web]
+
+  # HTTPS automatico (Let's Encrypt) para FUMIGA_DOMAIN
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      FUMIGA_DOMAIN: ${FUMIGA_DOMAIN:?Define FUMIGA_DOMAIN en .env (p. ej. app.fumigaplagas.co)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [gateway]
+
+volumes:
+  pgdata:
+  rabbitdata:
+  caddydata:
+  files-customers:
+  files-operations:
