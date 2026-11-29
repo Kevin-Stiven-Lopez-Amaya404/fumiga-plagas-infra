@@ -1,0 +1,11 @@
+# HTTPS automatico: Caddy pide y renueva el certificado de Let's Encrypt para el dominio.
+{$FUMIGA_DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	reverse_proxy gateway:8080
+}
