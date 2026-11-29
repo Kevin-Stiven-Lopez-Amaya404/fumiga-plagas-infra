@@ -20,8 +20,24 @@ services:
       interval: 5s
       retries: 10
 
+  # ADR-005: broker de eventos entre microservicios. Consola: http://localhost:15672
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: fumiga
+      RABBITMQ_DEFAULT_PASS: ${FUMIGA_RABBIT_PASSWORD:?Define FUMIGA_RABBIT_PASSWORD en .env}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 10
+
   # Un runner de Liquibase por servicio: cada uno migra SOLO su esquema.
-  # Orden iam -> customers -> operations: el seed dev de operations copia estaciones de customers.
+  # Orden iam -> customers -> operations -> documents: el seed dev de operations copia estaciones de customers.
   liquibase-iam: &liquibase
     image: liquibase/liquibase:4.29
     environment:
@@ -58,8 +74,16 @@ services:
     volumes:
       - ../fumiga-plagas-operations-db:/liquibase/changelog:ro
 
+  liquibase-documents:
+    <<: *liquibase
+    depends_on:
+      liquibase-operations:
+        condition: service_completed_successfully
+    volumes:
+      - ../fumiga-plagas-documents-db:/liquibase/changelog:ro
+
   # Puerta de entrada unica en :8080 para la web y el movil. Enruta por prefijo a cada microservicio,
-  # que corre en el PC (mvn spring-boot:run) en 8091 / 8092 / 8093.
+  # que corre en el PC (mvn spring-boot:run) en 8091 / 8092 / 8093 / 8094.
   gateway:
     image: nginx:1.27-alpine
     ports:
@@ -71,3 +95,4 @@ services:
 
 volumes:
   pgdata:
+  rabbitdata:
