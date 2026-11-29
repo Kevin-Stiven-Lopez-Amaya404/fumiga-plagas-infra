@@ -1,0 +1,73 @@
+# Entorno local de Fumiga Plagas (ADR-004, microservicios).
+# Requiere los repos hermanos clonados al lado de este: fumiga-plagas-{iam,customers,operations}-db.
+# Uso: copiar .env.example a .env y ejecutar `docker compose up -d`.
+services:
+  postgres:
+    image: postgres:16-alpine
+    # RNF-02: CURRENT_DATE/now() en hora de Colombia (si no, despues de las 19:00 la BD ya cree que es "manana").
+    command: ["postgres", "-c", "timezone=America/Bogota"]
+    environment:
+      POSTGRES_DB: fumiga
+      POSTGRES_USER: fumiga
+      POSTGRES_PASSWORD: ${FUMIGA_DB_PASSWORD:?Define FUMIGA_DB_PASSWORD en .env}
+      TZ: America/Bogota
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fumiga -d fumiga"]
+      interval: 5s
+      retries: 10
+
+  # Un runner de Liquibase por servicio: cada uno migra SOLO su esquema.
+  # Orden iam -> customers -> operations: el seed dev de operations copia estaciones de customers.
+  liquibase-iam: &liquibase
+    image: liquibase/liquibase:4.29
+    environment:
+      # La sesion JDBC toma la zona de la JVM: sin esto, CURRENT_DATE de los seeds sale en UTC.
+      TZ: America/Bogota
+      JAVA_OPTS: -Duser.timezone=America/Bogota
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ../fumiga-plagas-iam-db:/liquibase/changelog:ro
+    command:
+      - --search-path=/liquibase/changelog
+      - --changelog-file=changelog-master.yaml
+      - --url=jdbc:postgresql://postgres:5432/fumiga
+      - --username=fumiga
+      - --password=${FUMIGA_DB_PASSWORD}
+      - --contexts=${FUMIGA_DB_CONTEXTS:-dev}
+      - update
+
+  liquibase-customers:
+    <<: *liquibase
+    depends_on:
+      liquibase-iam:
+        condition: service_completed_successfully
+    volumes:
+      - ../fumiga-plagas-customers-db:/liquibase/changelog:ro
+
+  liquibase-operations:
+    <<: *liquibase
+    depends_on:
+      liquibase-customers:
+        condition: service_completed_successfully
+    volumes:
+      - ../fumiga-plagas-operations-db:/liquibase/changelog:ro
+
+  # Puerta de entrada unica en :8080 para la web y el movil. Enruta por prefijo a cada microservicio,
+  # que corre en el PC (mvn spring-boot:run) en 8091 / 8092 / 8093.
+  gateway:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  pgdata:
