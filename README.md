@@ -11,6 +11,7 @@ fumiga-plagas/
 ├── fumiga-plagas-customers-db     fumiga-plagas-customers-service
 ├── fumiga-plagas-operations-db    fumiga-plagas-operations-service
 ├── fumiga-plagas-documents-db     fumiga-plagas-documents-service
+├── fumiga-plagas-billing-db       fumiga-plagas-billing-service
 ├── fumiga-plagas-web              fumiga-plagas-mobile
 └── fumiga-plagas-contracts        fumiga-plagas-docs
 ```
@@ -23,12 +24,14 @@ docker compose run --rm liquibase-iam
 docker compose run --rm liquibase-customers
 docker compose run --rm liquibase-operations
 docker compose run --rm liquibase-documents
+docker compose run --rm liquibase-billing
 
 # cada servicio en su terminal, con las variables de .env exportadas:
 (cd ../fumiga-plagas-iam-service        && mvn -q install -DskipTests && mvn -pl iam-app spring-boot:run)         # :8091
 (cd ../fumiga-plagas-customers-service  && mvn -q install -DskipTests && mvn -pl customers-app spring-boot:run)   # :8092
 (cd ../fumiga-plagas-operations-service && mvn -q install -DskipTests && mvn -pl operations-app spring-boot:run)  # :8093
 (cd ../fumiga-plagas-documents-service  && mvn -q install -DskipTests && mvn -pl documents-app spring-boot:run)   # :8094
+(cd ../fumiga-plagas-billing-service    && mvn -q install -DskipTests && mvn -pl billing-app spring-boot:run)     # :8095
 
 (cd ../fumiga-plagas-web && npm install && npm run dev)       # http://localhost:5173
 (cd ../fumiga-plagas-mobile && npm install && npx expo start) # http://localhost:8081
@@ -37,10 +40,11 @@ docker compose run --rm liquibase-documents
 ## Gateway (`gateway/nginx.conf`)
 | Prefijo | Servicio |
 |---|---|
-| `/api/v1/auth` | iam-service :8091 |
+| `/api/v1/auth`, `users` | iam-service :8091 |
 | `/api/v1/customers`, `plans`, `sites`, `stations` | customers-service :8092 |
-| `/api/v1/technicians`, `products`, `orders`, `me`, `sync` | operations-service :8093 |
+| `/api/v1/technicians`, `products`, `orders`, `me`, `sync`, `alerts`, `dashboard` | operations-service :8093 |
 | `/api/v1/certificates`, `settings`, `public` | documents-service :8094 |
+| `/api/v1/invoices`, `billing` | billing-service :8095 |
 
 Un servicio nuevo = un bloque nuevo en `nginx.conf` + su runner `liquibase-<dominio>` en `docker-compose.yml`.
 
