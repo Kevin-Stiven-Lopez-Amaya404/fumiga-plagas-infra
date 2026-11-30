@@ -10,7 +10,7 @@ Ver [ADR-008](https://github.com/Kevin-Stiven-Lopez-Amaya404/fumiga-plagas-docs/
 3. `cd fumiga-plagas-infra/deploy && cp .env.prod.example .env` y llenar cada valor (secretos con `openssl rand -base64 48`; contraseña de aplicación de Gmail).
 4. `docker compose up -d --build` (la primera vez tarda ~10 min).
 5. `bash crear-admin.sh correo@empresa.co "Nombre Apellido"` y esa persona usa **"¿Olvidaste tu clave?"** en `https://<dominio>` para activar su cuenta.
-6. Respaldos: `crontab -e` → `30 2 * * * /ruta/fumiga-plagas-infra/deploy/respaldo.sh`, y copiar `respaldos/` fuera del servidor.
+6. Respaldos: `crontab -e` → `CRON_TZ=America/Bogota` y `30 2 * * * /ruta/fumiga-plagas-infra/deploy/respaldo.sh`. Copia fuera del servidor: en un PC Windows correr `deploy\programar-traer-respaldos.ps1` (descarga diaria a `S:\Respaldos-Fumiplagas`, guarda 30 días).
 7. App móvil: compilar con `EXPO_PUBLIC_API_URL=https://<dominio>`.
 
 ## 2. Actualizar
