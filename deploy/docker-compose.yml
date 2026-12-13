@@ -17,7 +17,7 @@ x-service: &service
   depends_on: &service-deps
     rabbitmq:
       condition: service_healthy
-    liquibase-notifications:
+    db-roles:
       condition: service_completed_successfully
 
 x-liquibase: &liquibase
@@ -91,26 +91,67 @@ services:
     depends_on: { liquibase-billing: { condition: service_completed_successfully } }
     volumes: ["../../fumiga-plagas-notifications-db:/liquibase/changelog:ro"]
 
+  # DCL: clave e inicio de sesion para el rol de cada servicio (los permisos los da cada repo *-db)
+  db-roles:
+    image: postgres:16-alpine
+    restart: "no"
+    entrypoint: ["sh", "/db-roles.sh"]
+    volumes: ["../db-roles.sh:/db-roles.sh:ro"]
+    environment:
+      FUMIGA_DB_PASSWORD: ${FUMIGA_DB_PASSWORD}
+      FUMIGA_DB_PASSWORD_IAM: ${FUMIGA_DB_PASSWORD_IAM:?Define FUMIGA_DB_PASSWORD_IAM en .env}
+      FUMIGA_DB_PASSWORD_CUSTOMERS: ${FUMIGA_DB_PASSWORD_CUSTOMERS:?Define FUMIGA_DB_PASSWORD_CUSTOMERS en .env}
+      FUMIGA_DB_PASSWORD_OPERATIONS: ${FUMIGA_DB_PASSWORD_OPERATIONS:?Define FUMIGA_DB_PASSWORD_OPERATIONS en .env}
+      FUMIGA_DB_PASSWORD_DOCUMENTS: ${FUMIGA_DB_PASSWORD_DOCUMENTS:?Define FUMIGA_DB_PASSWORD_DOCUMENTS en .env}
+      FUMIGA_DB_PASSWORD_BILLING: ${FUMIGA_DB_PASSWORD_BILLING:?Define FUMIGA_DB_PASSWORD_BILLING en .env}
+      FUMIGA_DB_PASSWORD_NOTIFICATIONS: ${FUMIGA_DB_PASSWORD_NOTIFICATIONS:?Define FUMIGA_DB_PASSWORD_NOTIFICATIONS en .env}
+    depends_on: { liquibase-notifications: { condition: service_completed_successfully } }
+
+  # Cada servicio entra con su propio rol (DCL): solo ve y escribe su esquema
   iam:
     <<: *service
     build: ../../fumiga-plagas-iam-service
+    environment:
+      <<: *service-env
+      FUMIGA_DB_USER: iam_app
+      FUMIGA_DB_PASSWORD: ${FUMIGA_DB_PASSWORD_IAM:?Define FUMIGA_DB_PASSWORD_IAM en .env}
   customers:
     <<: *service
     build: ../../fumiga-plagas-customers-service
     volumes: ["files-customers:/data/files"]      # planos de sede
+    environment:
+      <<: *service-env
+      FUMIGA_DB_USER: customers_app
+      FUMIGA_DB_PASSWORD: ${FUMIGA_DB_PASSWORD_CUSTOMERS:?Define FUMIGA_DB_PASSWORD_CUSTOMERS en .env}
   operations:
     <<: *service
     build: ../../fumiga-plagas-operations-service
     volumes: ["files-operations:/data/files"]     # fotos y firmas de las visitas
+    environment:
+      <<: *service-env
+      FUMIGA_DB_USER: operations_app
+      FUMIGA_DB_PASSWORD: ${FUMIGA_DB_PASSWORD_OPERATIONS:?Define FUMIGA_DB_PASSWORD_OPERATIONS en .env}
   documents:
     <<: *service
     build: ../../fumiga-plagas-documents-service
+    environment:
+      <<: *service-env
+      FUMIGA_DB_USER: documents_app
+      FUMIGA_DB_PASSWORD: ${FUMIGA_DB_PASSWORD_DOCUMENTS:?Define FUMIGA_DB_PASSWORD_DOCUMENTS en .env}
   billing:
     <<: *service
     build: ../../fumiga-plagas-billing-service
+    environment:
+      <<: *service-env
+      FUMIGA_DB_USER: billing_app
+      FUMIGA_DB_PASSWORD: ${FUMIGA_DB_PASSWORD_BILLING:?Define FUMIGA_DB_PASSWORD_BILLING en .env}
   notifications:
     <<: *service
     build: ../../fumiga-plagas-notifications-service
+    environment:
+      <<: *service-env
+      FUMIGA_DB_USER: notifications_app
+      FUMIGA_DB_PASSWORD: ${FUMIGA_DB_PASSWORD_NOTIFICATIONS:?Define FUMIGA_DB_PASSWORD_NOTIFICATIONS en .env}
 
   web:
     build: ../../fumiga-plagas-web

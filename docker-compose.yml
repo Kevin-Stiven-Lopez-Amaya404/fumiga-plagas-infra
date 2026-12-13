@@ -107,6 +107,22 @@ services:
 
   # Puerta de entrada unica en :8080 para la web y el movil. Enruta por prefijo a cada microservicio,
   # que corre en el PC (mvn spring-boot:run) en 8091 / 8092 / 8093 / 8094 / 8095.
+  # DCL: clave e inicio de sesion para el rol de cada servicio (los permisos los da cada repo *-db)
+  db-roles:
+    image: postgres:16-alpine
+    restart: "no"
+    entrypoint: ["sh", "/db-roles.sh"]
+    volumes: ["./db-roles.sh:/db-roles.sh:ro"]
+    environment:
+      FUMIGA_DB_PASSWORD: ${FUMIGA_DB_PASSWORD}
+      FUMIGA_DB_PASSWORD_IAM: ${FUMIGA_DB_PASSWORD_IAM:?Define FUMIGA_DB_PASSWORD_IAM en .env}
+      FUMIGA_DB_PASSWORD_CUSTOMERS: ${FUMIGA_DB_PASSWORD_CUSTOMERS:?Define FUMIGA_DB_PASSWORD_CUSTOMERS en .env}
+      FUMIGA_DB_PASSWORD_OPERATIONS: ${FUMIGA_DB_PASSWORD_OPERATIONS:?Define FUMIGA_DB_PASSWORD_OPERATIONS en .env}
+      FUMIGA_DB_PASSWORD_DOCUMENTS: ${FUMIGA_DB_PASSWORD_DOCUMENTS:?Define FUMIGA_DB_PASSWORD_DOCUMENTS en .env}
+      FUMIGA_DB_PASSWORD_BILLING: ${FUMIGA_DB_PASSWORD_BILLING:?Define FUMIGA_DB_PASSWORD_BILLING en .env}
+      FUMIGA_DB_PASSWORD_NOTIFICATIONS: ${FUMIGA_DB_PASSWORD_NOTIFICATIONS:?Define FUMIGA_DB_PASSWORD_NOTIFICATIONS en .env}
+    depends_on: { liquibase-notifications: { condition: service_completed_successfully } }
+
   gateway:
     image: nginx:1.27-alpine
     ports:
